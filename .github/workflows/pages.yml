@@ -1,0 +1,49 @@
+name: Deploy GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: Dev/pnpm-lock.yaml
+      - run: pnpm --dir Dev install --frozen-lockfile
+      - run: pnpm --dir Dev build
+      - run: |
+          echo "User-agent: *" > Dev/dist/robots.txt
+          cp Dev/dist/index.html Dev/dist/404.html
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://commonscraft.github.io/DescStudio/</loc></url></urlset>\n' > Dev/dist/sitemap.xml
+          touch Dev/dist/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: Dev/dist
+  deploy:
+    if: github.event.repository.visibility == 'public'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
