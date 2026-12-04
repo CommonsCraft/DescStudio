@@ -13,7 +13,7 @@
   "version": "0.1.0",
   "activeMilestone": "0.2.0",
   "goalMajorVersion": "1.0.0",
-  "isPublicRepo": false,
+  "isPublicRepo": true,
   "requireHumanReviewBeforePush": false,
   "stateChangedDate": "2026-12-04",
   "lastVersionDate": "2026-12-04",
