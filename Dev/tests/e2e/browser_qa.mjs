@@ -1,5 +1,5 @@
 // @module: descstudio.tests.e2e.browser_qa
-// @purpose: Live Chrome browser E2E verification against built DescStudio bundle on 127.0.0.1 ephemeral port.
+// @purpose: Live Chrome browser E2E verification against built DescStudio v0.2.0 bundle on 127.0.0.1 ephemeral port.
 // @depends-on: playwright-core, node:http, node:fs, node:path
 // @exports: none
 
@@ -90,15 +90,29 @@ async function main() {
 
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
     await page.waitForSelector("h1");
-    const heading = await page.textContent("h1");
-    if (heading !== "DescStudio") {
-      throw new Error(`Unexpected H1: ${heading}`);
+    if ((await page.textContent("h1")) !== "DescStudio") {
+      throw new Error("Unexpected DescStudio H1.");
     }
 
     await page.click("#btn-load-demo");
     const gapsCount = Number(await page.textContent("#metric-gaps"));
     if (gapsCount < 3) {
       throw new Error(`Expected >= 3 detected silence gaps on demo track, got ${gapsCount}`);
+    }
+
+    const width1x = await page.locator("#waveform-canvas").evaluate((el) => el.width);
+    await page.click("#btn-zoom-2x");
+    const width2x = await page.locator("#waveform-canvas").evaluate((el) => el.width);
+    if (width2x <= width1x) {
+      throw new Error(`Expected zoomed waveform width > ${width1x}, got ${width2x}`);
+    }
+
+    await page.click("h1");
+    await page.keyboard.press("l");
+    await page.waitForTimeout(420);
+    const playheadTime = await page.locator("#audio-player").evaluate((el) => el.currentTime);
+    if (playheadTime < 0.9) {
+      throw new Error(`Expected keyboard scrub 'l' to seek >= 0.9s, got ${playheadTime}`);
     }
 
     await page.click("#btn-add-cue");
@@ -116,11 +130,12 @@ async function main() {
     await cueText.fill(
       "A technician walks across the sunlit workshop floor carrying a brass oscilloscope toward the workbench."
     );
+    await page.waitForTimeout(420);
     await cueText.blur();
 
     const warnings = Number(await page.textContent("#metric-warnings"));
     if (warnings < 1) {
-      throw new Error(`Expected overflow warning >= 1 for long description in 1.5s gap, got ${warnings}`);
+      throw new Error(`Expected overflow warning >= 1, got ${warnings}`);
     }
 
     const [vttDownload] = await Promise.all([
@@ -132,6 +147,17 @@ async function main() {
     const vttContent = fs.readFileSync(vttPath, "utf8");
     if (!vttContent.startsWith("WEBVTT") || !vttContent.includes("CommonsCraft DescStudio")) {
       throw new Error("Exported WebVTT missing header or CommonsCraft DescStudio notice.");
+    }
+
+    const [wavDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.click("#btn-export-wav")
+    ]);
+    const wavPath = path.join(ARTIFACT_DIR, "exported_ad_stem.wav");
+    await wavDownload.saveAs(wavPath);
+    const wavBytes = fs.readFileSync(wavPath);
+    if (wavBytes.subarray(0, 4).toString("ascii") !== "RIFF" || wavBytes.subarray(8, 12).toString("ascii") !== "WAVE") {
+      throw new Error("Exported AD stem WAV missing RIFF/WAVE header.");
     }
 
     const [jsonDownload] = await Promise.all([
@@ -151,7 +177,7 @@ async function main() {
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
       throw new Error(`Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`);
     }
-    console.log(JSON.stringify({ ok: true, gapsCount, cueCards, warnings, shotPath }));
+    console.log(JSON.stringify({ ok: true, gapsCount, width1x, width2x, cueCards, warnings, shotPath }));
   } finally {
     await browser.close();
     server.close();

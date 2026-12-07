@@ -10,18 +10,18 @@
   "containerTier": "Tier A (4-Folder)",
   "ecosystemTier": "Tier3_Standalone",
   "appArchetype": "STD",
-  "version": "0.1.0",
-  "activeMilestone": "0.2.0",
+  "version": "0.2.0",
+  "activeMilestone": "0.3.0",
   "goalMajorVersion": "1.0.0",
   "isPublicRepo": true,
   "requireHumanReviewBeforePush": false,
-  "stateChangedDate": "2026-12-04",
-  "lastVersionDate": "2026-12-04",
+  "stateChangedDate": "2026-12-07",
+  "lastVersionDate": "2026-12-07",
   "productionSubpath": null,
   "supersededBy": null,
   "tasklistDetailLevel": 3,
   "openTaskCount": 2,
-  "completedTaskCount": 1,
+  "completedTaskCount": 3,
   "openReportCount": 0,
   "gates": {
     "isGate0ScopePassed": true,
@@ -29,6 +29,6 @@
     "isGate2BuildPassed": true,
     "isStage2E2EPassed": true
   },
-  "notes": "Verified v0.1.0 vertical slice: silence-gap scanner, AD cue linter, synthetic TTS preview, WebVTT/SRT export, Python CLI, and live Stage 2 Chrome E2E.",
-  "updatedAtUtc": "2026-12-04T19:47:00.000Z"
+  "notes": "Shipped v0.2.0: interactive zoomed waveform canvas, J/K/L keyboard scrubbing, local per-cue mic recorder, AD stem PCM WAV export, and debounced persistent aria-live status.",
+  "updatedAtUtc": "2026-12-07T13:18:00.000Z"
 }

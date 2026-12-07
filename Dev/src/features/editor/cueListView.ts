@@ -9,8 +9,11 @@ import { estimateCueDurationSec } from "../cues/linter";
 export interface CueListHandlers {
   speechWpm: number;
   issuesByCue: Map<string, LintIssue[]>;
+  recordedCueIds: ReadonlySet<string>;
+  recordingCueId: string | null;
   onUpdateCue: (cueId: string, patch: Partial<AdCue>) => void;
   onSpeakCue: (cue: AdCue) => void;
+  onRecordCue: (cue: AdCue) => void;
   onSeekCue: (cue: AdCue) => void;
   onDeleteCue: (cueId: string) => void;
 }
@@ -87,6 +90,15 @@ export function renderCueCards(
     speakBtn.setAttribute("data-cue-action", "speak");
     speakBtn.addEventListener("click", () => handlers.onSpeakCue(cue));
 
+    const recBtn = document.createElement("button");
+    recBtn.type = "button";
+    recBtn.className = "btn-sm";
+    const isRecording = handlers.recordingCueId === cue.id;
+    const hasClip = handlers.recordedCueIds.has(cue.id);
+    recBtn.textContent = isRecording ? "Stop Mic" : hasClip ? "Re-record Mic" : "Record Mic";
+    recBtn.setAttribute("data-cue-action", "record");
+    recBtn.addEventListener("click", () => handlers.onRecordCue(cue));
+
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn-sm btn-danger";
@@ -94,7 +106,7 @@ export function renderCueCards(
     delBtn.setAttribute("data-cue-action", "delete");
     delBtn.addEventListener("click", () => handlers.onDeleteCue(cue.id));
 
-    actions.append(seekBtn, speakBtn, delBtn);
+    actions.append(seekBtn, speakBtn, recBtn, delBtn);
     toolbar.appendChild(actions);
 
     const timingRow = document.createElement("div");

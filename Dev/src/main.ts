@@ -1,16 +1,18 @@
 // @module: descstudio.main
-// @purpose: Composition root wiring local storage, silence detector, linter, TTS preview, and cue exporters.
-// @depends-on: descstudio.core.storage, descstudio.features.audio.silenceDetector, descstudio.features.cues.linter, descstudio.features.export.vttExport, descstudio.features.tts.localSpeech, descstudio.features.editor.appUi
+// @purpose: Composition root wiring local storage, silence detector, AD stem builder, mic capture, linter, and exporters.
+// @depends-on: descstudio.core.storage, descstudio.features.audio.silenceDetector, descstudio.features.audio.stemBuilder, descstudio.features.audio.micRecorder, descstudio.features.cues.linter, descstudio.features.export.vttExport, descstudio.features.tts.localSpeech, descstudio.features.editor.appUi
 // @exports: none
 
 import "./styles/main.css";
 import { createEmptyProject, loadProjectFromStorage, saveProjectToStorage } from "./core/storage";
+import { startCueMicCapture } from "./features/audio/micRecorder";
 import {
   buildDemoAudioSamples,
   detectSilenceGaps,
   encodeWavPcm16,
   mixAudioBufferToMono
 } from "./features/audio/silenceDetector";
+import { buildAdStemSamples } from "./features/audio/stemBuilder";
 import { lintProject } from "./features/cues/linter";
 import { mountDescStudio } from "./features/editor/appUi";
 import {
@@ -64,6 +66,11 @@ if (appRoot) {
     exportWebVtt,
     parseWebVtt,
     exportSrt,
+    buildStemWav: (project, recordedClips) => {
+      const stem = buildAdStemSamples(project.durationSec, project.cues, recordedClips, 16000);
+      return encodeWavPcm16(stem, 16000);
+    },
+    startMicCapture: () => startCueMicCapture(16000),
     buildHtmlTrackSnippet,
     buildFfmpegDuckRecipe,
     speakCue,

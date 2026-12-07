@@ -1,14 +1,17 @@
 // @module: descstudio.features.editor.appUi
-// @purpose: Interactive Audio Description workbench UI mounting media loading, timeline, cue editor, and exporters.
-// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers
+// @purpose: Interactive Audio Description workbench UI with waveform zoom, J/K/L scrub, AD stem export, and debounced aria-live status.
+// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.features.editor.ariaAnnouncer, descstudio.features.editor.waveformView, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers
 // @exports: AppPorts, mountDescStudio
 
 import { formatSeconds } from "../../core/storage";
 import type { AdCue, DescProject, LintIssue, LintSummary, SilenceGap } from "../../core/types";
+import type { MicSession } from "../audio/micRecorder";
+import { createDebouncedAnnouncer } from "./ariaAnnouncer";
 import { renderCueCards } from "./cueListView";
 import { slugName, wireImportExportControls } from "./ioHandlers";
 import { WORKBENCH_SHELL_HTML } from "./template";
 import { renderTimelineTrack } from "./timelineView";
+import { renderWaveformCanvas } from "./waveformView";
 
 export interface AppPorts {
   initialProject: DescProject;
@@ -38,6 +41,11 @@ export interface AppPorts {
   exportWebVtt: (project: DescProject) => string;
   parseWebVtt: (content: string) => AdCue[];
   exportSrt: (project: DescProject) => string;
+  buildStemWav: (
+    project: DescProject,
+    recordedClips: ReadonlyMap<string, Float32Array>
+  ) => Uint8Array;
+  startMicCapture: () => Promise<MicSession>;
   buildHtmlTrackSnippet: (vttFilename: string) => string;
   buildFfmpegDuckRecipe: (videoFile: string, wavFile: string, duckDb: number) => string;
   speakCue: (text: string) => { ok: boolean; reason: string };
@@ -49,14 +57,12 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   let project: DescProject = structuredClone(ports.initialProject);
   let loadedAudio: { samples: Float32Array; sampleRate: number } | null = null;
   let activeBlobUrl: string | null = null;
+  let zoomFactor = 1;
+  let recordingState: { cueId: string; session: MicSession } | null = null;
+  const recordedClips = new Map<string, Float32Array>();
 
   root.innerHTML = WORKBENCH_SHELL_HTML;
-
-  const el = <T extends HTMLElement>(id: string): T => {
-    const node = root.querySelector<T>(`#${id}`);
-    if (!node) throw new Error(`Missing element #${id}`);
-    return node;
-  };
+  const el = <T extends HTMLElement>(id: string): T => root.querySelector<T>(`#${id}`)!;
 
   const titleInput = el<HTMLInputElement>("input-title");
   const mediaInput = el<HTMLInputElement>("input-media");
@@ -64,28 +70,44 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   const minGapInput = el<HTMLInputElement>("input-mingap");
   const audioEl = el<HTMLAudioElement>("audio-player");
   const mediaMeta = el<HTMLElement>("media-meta");
-  const statusEl = el<HTMLElement>("status-line");
   const timelineBox = el<HTMLElement>("timeline-container");
   const cuesBox = el<HTMLElement>("cues-container");
+  const waveformCanvas = el<HTMLCanvasElement>("waveform-canvas");
   const trackSnippetEl = el<HTMLElement>("html-track-snippet");
   const ffmpegEl = el<HTMLElement>("ffmpeg-recipe");
 
-  const setStatus = (msg: string): void => {
-    statusEl.textContent = msg;
+  const announcer = createDebouncedAnnouncer(() => root.querySelector<HTMLElement>("#status-line"));
+  const setStatus = (msg: string, debounced = false): void => {
+    if (debounced) announcer.announceDebounced(msg);
+    else announcer.announceImmediate(msg);
   };
 
-  const refreshMetricsAndCode = (summary: LintSummary): void => {
+  const drawWaveform = (): void => {
+    renderWaveformCanvas(
+      waveformCanvas,
+      loadedAudio?.samples ?? null,
+      project.durationSec,
+      project.gaps,
+      project.cues,
+      audioEl.currentTime || 0,
+      zoomFactor
+    );
+  };
+
+  const refreshMetricsAndCode = (summary: LintSummary, announce = false): void => {
     el("metric-score").textContent = `${summary.score}/100`;
     el("metric-gaps").textContent = String(summary.gapCount);
     el("metric-cues").textContent = String(summary.cueCount);
-    el("metric-warnings").textContent = String(summary.errorCount + summary.warnCount);
+    const totalWarnings = summary.errorCount + summary.warnCount;
+    el("metric-warnings").textContent = String(totalWarnings);
     const base = slugName(project.title);
     trackSnippetEl.textContent = ports.buildHtmlTrackSnippet(`${base}.vtt`);
     ffmpegEl.textContent = ports.buildFfmpegDuckRecipe(
       project.mediaName || "input.mp4",
-      `${base}_ad.wav`,
+      `${base}_ad_stem.wav`,
       -10
     );
+    if (announce) setStatus(`Score ${summary.score}/100 with ${totalWarnings} warning(s).`, true);
   };
 
   const renderAll = (): void => {
@@ -95,7 +117,8 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     mediaMeta.textContent = `${project.mediaName} (${formatSeconds(project.durationSec)})`;
 
     const summary = ports.lintProject(project);
-    refreshMetricsAndCode(summary);
+    refreshMetricsAndCode(summary, false);
+    drawWaveform();
 
     const issuesByCue = new Map<string, LintIssue[]>();
     for (const issue of summary.issues) {
@@ -114,34 +137,70 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
       }
     });
 
+    const recordedIds = new Set(recordedClips.keys());
     renderCueCards(cuesBox, project.cues, {
       speechWpm: project.config.speechWpm,
       issuesByCue,
+      recordedCueIds: recordedIds,
+      recordingCueId: recordingState?.cueId ?? null,
       onUpdateCue: (cueId, patch) => {
         project.cues = project.cues.map((c) => (c.id === cueId ? { ...c, ...patch } : c));
         ports.onSaveProject(project);
-        refreshMetricsAndCode(ports.lintProject(project));
-        if (patch.startSec !== undefined || patch.endSec !== undefined) {
-          renderAll();
-        } else {
-          const card = root.querySelector<HTMLElement>(`#card-${cueId}`);
-          const active = document.activeElement;
-          if (!card || !active || !card.contains(active)) renderAll();
-        }
+        refreshMetricsAndCode(ports.lintProject(project), true);
+        drawWaveform();
+        if (patch.startSec !== undefined || patch.endSec !== undefined) renderAll();
       },
       onSpeakCue: (cue) => setStatus(ports.speakCue(cue.text).reason),
-      onSeekCue: (cue) => {
-        audioEl.currentTime = cue.startSec;
-        setStatus(`Seeked audio to ${formatSeconds(cue.startSec)}.`);
-      },
+      onRecordCue: (cue) => void handleMicToggle(cue),
+      onSeekCue: (cue) => seekTo(cue.startSec),
       onDeleteCue: (cueId) => {
         project.cues = project.cues.filter((c) => c.id !== cueId);
+        recordedClips.delete(cueId);
         ports.onSaveProject(project);
         renderAll();
         setStatus(`Removed ${cueId}.`);
       }
     });
   };
+
+  async function handleMicToggle(cue: AdCue): Promise<void> {
+    if (recordingState && recordingState.cueId === cue.id) {
+      try {
+        const pcm = await recordingState.session.stop();
+        recordedClips.set(cue.id, pcm);
+        setStatus(`Recorded ${(pcm.length / 16000).toFixed(1)}s local mic clip for ${cue.id}.`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Could not capture microphone audio.");
+      } finally {
+        recordingState = null;
+        renderAll();
+      }
+      return;
+    }
+    if (recordingState) {
+      setStatus(`Stop recording ${recordingState.cueId} first.`);
+      return;
+    }
+    try {
+      const session = await ports.startMicCapture();
+      recordingState = { cueId: cue.id, session };
+      setStatus(`Recording local mic for ${cue.id} (stays in memory only)...`);
+      renderAll();
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "Microphone recording unavailable.");
+    }
+  }
+
+  function seekTo(sec: number): void {
+    const clamped = Math.max(0, Math.min(Math.max(1, project.durationSec), sec));
+    if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+      audioEl.currentTime = Math.min(audioEl.duration, clamped);
+    } else {
+      audioEl.currentTime = clamped;
+    }
+    drawWaveform();
+    setStatus(`Playhead at ${formatSeconds(clamped)}.`, true);
+  }
 
   const addCueFromGap = (gap?: SilenceGap): void => {
     const idx = project.cues.length + 1;
@@ -167,6 +226,26 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     audioEl.src = url;
   };
 
+  const setZoom = (next: number, btnId: string): void => {
+    zoomFactor = next;
+    ["btn-zoom-1x", "btn-zoom-2x", "btn-zoom-4x"].forEach((id) => {
+      el(id).classList.toggle("is-active-zoom", id === btnId);
+    });
+    drawWaveform();
+    setStatus(`Waveform zoom ${next}x.`);
+  };
+
+  el("btn-zoom-1x").addEventListener("click", () => setZoom(1, "btn-zoom-1x"));
+  el("btn-zoom-2x").addEventListener("click", () => setZoom(2, "btn-zoom-2x"));
+  el("btn-zoom-4x").addEventListener("click", () => setZoom(4, "btn-zoom-4x"));
+  waveformCanvas.addEventListener("click", (e) => {
+    const rect = waveformCanvas.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    seekTo(frac * project.durationSec);
+  });
+  audioEl.addEventListener("timeupdate", drawWaveform);
+  audioEl.addEventListener("seeked", drawWaveform);
+
   el("btn-load-demo").addEventListener("click", () => {
     const demo = ports.loadDemoTrack(project.config.thresholdDb, project.config.minGapSec);
     loadedAudio = { samples: demo.samples, sampleRate: demo.sampleRate };
@@ -180,10 +259,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   });
 
   el("btn-rescan").addEventListener("click", () => {
-    if (!loadedAudio) {
-      setStatus("Load a local audio/video file or the demo track first.");
-      return;
-    }
+    if (!loadedAudio) return setStatus("Load a local audio/video file or the demo track first.");
     project.gaps = ports.scanAudioSamples(
       loadedAudio.samples,
       loadedAudio.sampleRate,
@@ -208,7 +284,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   titleInput.addEventListener("input", () => {
     project.title = titleInput.value;
     ports.onSaveProject(project);
-    refreshMetricsAndCode(ports.lintProject(project));
+    refreshMetricsAndCode(ports.lintProject(project), true);
   });
 
   thresholdInput.addEventListener("change", () => {
@@ -253,7 +329,29 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     }
   });
 
-  wireImportExportControls(el, () => project, ports, renderAll, setStatus);
+  document.addEventListener("keydown", (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const step = e.shiftKey ? 0.25 : 1.0;
+    if (e.key === "j" || e.key === "J") {
+      e.preventDefault();
+      seekTo((audioEl.currentTime || 0) - step);
+    } else if (e.key === "l" || e.key === "L") {
+      e.preventDefault();
+      seekTo((audioEl.currentTime || 0) + step);
+    } else if (e.key === "k" || e.key === "K") {
+      e.preventDefault();
+      if (audioEl.paused) void audioEl.play().catch(() => setStatus("Load audio before playing."));
+      else audioEl.pause();
+    }
+  });
 
+  wireImportExportControls(
+    el,
+    () => project,
+    { ...ports, buildStemWav: (proj) => ports.buildStemWav(proj, recordedClips) },
+    renderAll,
+    (msg) => setStatus(msg)
+  );
   renderAll();
 }

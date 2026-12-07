@@ -9,6 +9,7 @@ export interface IoPorts {
   exportWebVtt: (project: DescProject) => string;
   parseWebVtt: (content: string) => AdCue[];
   exportSrt: (project: DescProject) => string;
+  buildStemWav: (project: DescProject) => Uint8Array;
   onSaveProject: (project: DescProject) => void;
 }
 
@@ -55,6 +56,21 @@ export function wireImportExportControls(
       "text/plain;charset=utf-8"
     );
     setStatus("Exported SRT cue file locally.");
+  });
+
+  el("btn-export-wav").addEventListener("click", () => {
+    const project = getProject();
+    const wavBytes = ports.buildStemWav(project);
+    const wavCopy = new Uint8Array(wavBytes.byteLength);
+    wavCopy.set(wavBytes);
+    const blob = new Blob([wavCopy], { type: "audio/wav" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${slugName(project.title)}_ad_stem.wav`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus("Exported local AD narration stem WAV.");
   });
 
   el("btn-export-json").addEventListener("click", () => {

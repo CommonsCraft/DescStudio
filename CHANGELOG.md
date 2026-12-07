@@ -4,10 +4,18 @@ All notable changes to DescStudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+### Added
+- Interactive zoomed canvas waveform (`1x`, `2x`, `4x`) with click-to-seek and live playhead tracking (`waveformView.ts`).
+- `J` / `K` / `L` keyboard transport scrubbing (`±1.0s` and `Shift+J/L` `±0.25s` fine step).
+- Optional local in-memory per-cue microphone narration capture (`micRecorder.ts`) and `Export AD Stem WAV` (`stemBuilder.ts`) pairing recorded clips or timing markers for local FFmpeg auto-ducking.
+- Persistent debounced `aria-live` status announcements (`ariaAnnouncer.ts`).
+
+### Changed
+- Routine workspace hygiene (`2026-12-06`): purged 13.89 KB of disposable caches.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
-- Deterministic RMS/dBFS silence-gap scanner for local Web Audio decoding plus a 24s synthetic demo WAV generator.
-- Interactive Audio Description timeline and cue editor with speaking-duration estimation, overlap/overflow linting, and synthetic Web Speech preview.
-- Offline WebVTT (`kind="descriptions"`), SRT, and `.descstudio.json` import/export plus local FFmpeg sidechain-ducking command generator.
-- Zero-dependency Python 3.12+ CLI (`Dev/cli/descstudio_cli.py`) for PCM WAV gap scanning and strict project linting.
+- Initial vertical slice: silence-gap detector, 24s synthetic demo WAV generator, WPM overflow/overlap linter, WebVTT/SRT export, local synthetic speech preview, FFmpeg auto-ducking helper, and Python 3.12+ CLI.
