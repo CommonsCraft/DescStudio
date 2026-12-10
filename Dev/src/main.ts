@@ -4,6 +4,8 @@
 // @exports: none
 
 import "./styles/main.css";
+import { registerOfflineSw } from "./core/pwaRegister";
+import { loadSnapshots, restoreSnapshotById, saveSnapshot } from "./core/snapshots";
 import { createEmptyProject, loadProjectFromStorage, saveProjectToStorage } from "./core/storage";
 import { startCueMicCapture } from "./features/audio/micRecorder";
 import {
@@ -77,6 +79,10 @@ if (appRoot) {
     stopSpeech,
     onSaveProject: (project) => {
       saveProjectToStorage(storage, project);
-    }
+    },
+    listSnapshots: () => loadSnapshots(storage),
+    captureSnapshot: (project, label) => saveSnapshot(storage, project, label),
+    restoreSnapshot: (id) => restoreSnapshotById(storage, id)
   });
+  registerOfflineSw();
 }

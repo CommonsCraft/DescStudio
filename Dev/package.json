@@ -1,6 +1,6 @@
 {
   "name": "descstudio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Zero-API-key, zero-telemetry Audio Description & WebVTT cue studio by CommonsCraft Software.",
   "type": "module",

@@ -10,18 +10,18 @@
   "containerTier": "Tier A (4-Folder)",
   "ecosystemTier": "Tier3_Standalone",
   "appArchetype": "STD",
-  "version": "0.2.0",
-  "activeMilestone": "0.3.0",
+  "version": "0.3.0",
+  "activeMilestone": "1.0.0",
   "goalMajorVersion": "1.0.0",
   "isPublicRepo": true,
   "requireHumanReviewBeforePush": false,
-  "stateChangedDate": "2026-12-07",
-  "lastVersionDate": "2026-12-07",
+  "stateChangedDate": "2026-12-10",
+  "lastVersionDate": "2026-12-10",
   "productionSubpath": null,
   "supersededBy": null,
   "tasklistDetailLevel": 3,
-  "openTaskCount": 2,
-  "completedTaskCount": 3,
+  "openTaskCount": 1,
+  "completedTaskCount": 4,
   "openReportCount": 0,
   "gates": {
     "isGate0ScopePassed": true,
@@ -29,6 +29,6 @@
     "isGate2BuildPassed": true,
     "isStage2E2EPassed": true
   },
-  "notes": "Shipped v0.2.0: interactive zoomed waveform canvas, J/K/L keyboard scrubbing, local per-cue mic recorder, AD stem PCM WAV export, and debounced persistent aria-live status.",
-  "updatedAtUtc": "2026-12-07T13:18:00.000Z"
+  "notes": "Shipped v0.3.0: inline <video> frame sync + live timecode readout, 5-slot local auto-backup snapshots, and offline PWA manifest + service worker.",
+  "updatedAtUtc": "2026-12-10T13:22:00.000Z"
 }

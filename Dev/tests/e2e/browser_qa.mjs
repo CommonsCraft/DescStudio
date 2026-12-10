@@ -1,5 +1,5 @@
 // @module: descstudio.tests.e2e.browser_qa
-// @purpose: Live Chrome browser E2E verification against built DescStudio v0.2.0 bundle on 127.0.0.1 ephemeral port.
+// @purpose: Live Chrome browser E2E verification against built DescStudio v0.3.0 PWA bundle on 127.0.0.1.
 // @depends-on: playwright-core, node:http, node:fs, node:path
 // @exports: none
 
@@ -19,6 +19,7 @@ const MIME_MAP = {
   ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml"
 };
 
@@ -94,6 +95,24 @@ async function main() {
       throw new Error("Unexpected DescStudio H1.");
     }
 
+    const pwaStatus = await page.evaluate(async () => {
+      const manRes = await fetch("./manifest.webmanifest");
+      const swRes = await fetch("./sw.js");
+      return { manifestOk: manRes.ok, swOk: swRes.ok };
+    });
+    if (!pwaStatus.manifestOk || !pwaStatus.swOk) {
+      throw new Error(`PWA assets missing: ${JSON.stringify(pwaStatus)}`);
+    }
+
+    await page.fill("#input-title", "Clinic Orientation Clip");
+    await page.click("#btn-save-snapshot");
+    await page.fill("#input-title", "Temporary Unsaved Edit");
+    await page.click("#btn-restore-snapshot");
+    const restoredTitle = await page.inputValue("#input-title");
+    if (restoredTitle !== "Clinic Orientation Clip") {
+      throw new Error(`Expected snapshot restore title, got: ${restoredTitle}`);
+    }
+
     await page.click("#btn-load-demo");
     const gapsCount = Number(await page.textContent("#metric-gaps"));
     if (gapsCount < 3) {
@@ -111,8 +130,9 @@ async function main() {
     await page.keyboard.press("l");
     await page.waitForTimeout(420);
     const playheadTime = await page.locator("#audio-player").evaluate((el) => el.currentTime);
-    if (playheadTime < 0.9) {
-      throw new Error(`Expected keyboard scrub 'l' to seek >= 0.9s, got ${playheadTime}`);
+    const timecodeText = (await page.textContent("#video-timecode")) || "";
+    if (playheadTime < 0.9 || timecodeText === "00:00.0") {
+      throw new Error(`Expected scrub 'l' >= 0.9s, got ${playheadTime} / ${timecodeText}`);
     }
 
     await page.click("#btn-add-cue");
@@ -156,7 +176,10 @@ async function main() {
     const wavPath = path.join(ARTIFACT_DIR, "exported_ad_stem.wav");
     await wavDownload.saveAs(wavPath);
     const wavBytes = fs.readFileSync(wavPath);
-    if (wavBytes.subarray(0, 4).toString("ascii") !== "RIFF" || wavBytes.subarray(8, 12).toString("ascii") !== "WAVE") {
+    if (
+      wavBytes.subarray(0, 4).toString("ascii") !== "RIFF" ||
+      wavBytes.subarray(8, 12).toString("ascii") !== "WAVE"
+    ) {
       throw new Error("Exported AD stem WAV missing RIFF/WAVE header.");
     }
 
@@ -175,9 +198,23 @@ async function main() {
     await page.screenshot({ path: shotPath, fullPage: false });
 
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
-      throw new Error(`Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`);
+      throw new Error(
+        `Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`
+      );
     }
-    console.log(JSON.stringify({ ok: true, gapsCount, width1x, width2x, cueCards, warnings, shotPath }));
+    console.log(
+      JSON.stringify({
+        ok: true,
+        gapsCount,
+        width1x,
+        width2x,
+        cueCards,
+        warnings,
+        timecodeText,
+        pwaStatus,
+        shotPath
+      })
+    );
   } finally {
     await browser.close();
     server.close();

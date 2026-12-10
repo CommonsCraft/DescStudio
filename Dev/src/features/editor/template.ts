@@ -1,5 +1,5 @@
 // @module: descstudio.features.editor.template
-// @purpose: Static accessible workbench HTML shell for DescStudio v0.2.0.
+// @purpose: Static accessible workbench HTML shell for DescStudio v0.3.0 with video sync, snapshots, and PWA support.
 // @depends-on: none
 // @exports: WORKBENCH_SHELL_HTML
 
@@ -9,7 +9,7 @@ export const WORKBENCH_SHELL_HTML = `
       <div>
         <p class="eyebrow">CommonsCraft Software · Apache-2.0 · Zero Telemetry · Zero API Keys</p>
         <h1>DescStudio</h1>
-        <p class="subtitle">Local-first Audio Description &amp; WebVTT cue workbench with waveform zoom, J/K/L scrubbing, AD stem WAV export, and synthetic speech preview.</p>
+        <p class="subtitle">Local-first Audio Description &amp; WebVTT cue workbench with inline video preview, auto-backup snapshots, waveform zoom, J/K/L scrub, AD stem WAV export, and offline PWA support.</p>
       </div>
       <div class="header-actions">
         <button id="btn-export-vtt" class="btn btn-primary" type="button">Export WebVTT</button>
@@ -41,7 +41,16 @@ export const WORKBENCH_SHELL_HTML = `
         <button id="btn-load-demo" class="btn btn-primary" type="button">Load Demo Track</button>
         <button id="btn-rescan" class="btn" type="button">Re-scan Silence Gaps</button>
         <button id="btn-stop-tts" class="btn" type="button">Stop Speech</button>
+        <span id="video-timecode" class="badge">00:00.0</span>
         <span id="media-meta" class="muted"></span>
+      </div>
+      <div class="snapshot-row">
+        <button id="btn-save-snapshot" class="btn-sm" type="button">Save Snapshot</button>
+        <select id="select-snapshot" class="snapshot-select" aria-label="Local backup snapshots"></select>
+        <button id="btn-restore-snapshot" class="btn-sm" type="button">Restore Snapshot</button>
+      </div>
+      <div id="video-preview-wrap" class="video-preview-wrap" hidden>
+        <video id="video-preview" class="video-preview" controls playsinline preload="metadata"></video>
       </div>
       <audio id="audio-player" class="audio-bar" controls preload="metadata"></audio>
       <div class="score-strip">

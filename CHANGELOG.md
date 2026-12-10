@@ -4,6 +4,13 @@ All notable changes to DescStudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Inline `<video>` visual preview frame sync (`videoSync.ts`) with live timecode readout synced to `J`/`K`/`L` scrubbing and waveform seek.
+- Local rolling auto-backup snapshot history (`snapshots.ts`, up to 5 deduplicated snapshots in `localStorage`) with manual save and one-click restore.
+- Offline PWA manifest (`manifest.webmanifest`), vector icon (`icon.svg`), and cache-first service worker (`sw.js`).
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

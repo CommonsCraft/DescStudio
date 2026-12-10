@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="24" fill="#1d5c46" />
+  <rect x="14" y="14" width="100" height="100" rx="16" fill="none" stroke="#9be3c6" stroke-width="4" />
+  <text
+    x="64"
+    y="78"
+    text-anchor="middle"
+    font-family="system-ui, sans-serif"
+    font-size="46"
+    font-weight="700"
+    fill="#ffffff"
+  >
+    AD
+  </text>
+</svg>

@@ -1,9 +1,10 @@
 // @module: descstudio.features.editor.appUi
-// @purpose: Interactive Audio Description workbench UI with waveform zoom, J/K/L scrub, AD stem export, and debounced aria-live status.
-// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.features.editor.ariaAnnouncer, descstudio.features.editor.waveformView, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers
+// @purpose: Interactive Audio Description workbench UI with video frame sync, backup snapshots, waveform zoom, J/K/L scrub, and stem WAV export.
+// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.core.snapshots, descstudio.features.editor.ariaAnnouncer, descstudio.features.editor.videoSync, descstudio.features.editor.waveformView, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers
 // @exports: AppPorts, mountDescStudio
 
-import { formatSeconds } from "../../core/storage";
+import type { ProjectSnapshot } from "../../core/snapshots";
+import { formatSeconds, sanitizeProject } from "../../core/storage";
 import type { AdCue, DescProject, LintIssue, LintSummary, SilenceGap } from "../../core/types";
 import type { MicSession } from "../audio/micRecorder";
 import { createDebouncedAnnouncer } from "./ariaAnnouncer";
@@ -11,6 +12,7 @@ import { renderCueCards } from "./cueListView";
 import { slugName, wireImportExportControls } from "./ioHandlers";
 import { WORKBENCH_SHELL_HTML } from "./template";
 import { renderTimelineTrack } from "./timelineView";
+import { createMediaSyncController, isVideoFile } from "./videoSync";
 import { renderWaveformCanvas } from "./waveformView";
 
 export interface AppPorts {
@@ -51,10 +53,13 @@ export interface AppPorts {
   speakCue: (text: string) => { ok: boolean; reason: string };
   stopSpeech: () => void;
   onSaveProject: (project: DescProject) => void;
+  listSnapshots: () => ProjectSnapshot[];
+  captureSnapshot: (project: DescProject, label?: string) => ProjectSnapshot[];
+  restoreSnapshot: (id: string) => DescProject | null;
 }
 
 export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
-  let project: DescProject = structuredClone(ports.initialProject);
+  let project: DescProject = sanitizeProject(structuredClone(ports.initialProject));
   let loadedAudio: { samples: Float32Array; sampleRate: number } | null = null;
   let activeBlobUrl: string | null = null;
   let zoomFactor = 1;
@@ -68,13 +73,13 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   const mediaInput = el<HTMLInputElement>("input-media");
   const thresholdInput = el<HTMLInputElement>("input-threshold");
   const minGapInput = el<HTMLInputElement>("input-mingap");
-  const audioEl = el<HTMLAudioElement>("audio-player");
   const mediaMeta = el<HTMLElement>("media-meta");
   const timelineBox = el<HTMLElement>("timeline-container");
   const cuesBox = el<HTMLElement>("cues-container");
   const waveformCanvas = el<HTMLCanvasElement>("waveform-canvas");
   const trackSnippetEl = el<HTMLElement>("html-track-snippet");
   const ffmpegEl = el<HTMLElement>("ffmpeg-recipe");
+  const snapshotSelect = el<HTMLSelectElement>("select-snapshot");
 
   const announcer = createDebouncedAnnouncer(() => root.querySelector<HTMLElement>("#status-line"));
   const setStatus = (msg: string, debounced = false): void => {
@@ -89,9 +94,38 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
       project.durationSec,
       project.gaps,
       project.cues,
-      audioEl.currentTime || 0,
+      mediaSync.getCurrentTime(),
       zoomFactor
     );
+  };
+
+  const mediaSync = createMediaSyncController(
+    el<HTMLAudioElement>("audio-player"),
+    el<HTMLVideoElement>("video-preview"),
+    el("video-preview-wrap"),
+    el("video-timecode"),
+    drawWaveform
+  );
+
+  const renderSnapshotOptions = (snaps: readonly ProjectSnapshot[]): void => {
+    snapshotSelect.innerHTML = "";
+    if (snaps.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No snapshots saved yet";
+      snapshotSelect.append(opt);
+      return;
+    }
+    for (const snap of snaps) {
+      const opt = document.createElement("option");
+      opt.value = snap.id;
+      opt.textContent = `${snap.savedAtIso.slice(11, 19)} · ${snap.label}`;
+      snapshotSelect.append(opt);
+    }
+  };
+
+  const recordBackup = (label: string): void => {
+    renderSnapshotOptions(ports.captureSnapshot(project, label));
   };
 
   const refreshMetricsAndCode = (summary: LintSummary, announce = false): void => {
@@ -157,6 +191,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
         project.cues = project.cues.filter((c) => c.id !== cueId);
         recordedClips.delete(cueId);
         ports.onSaveProject(project);
+        recordBackup("Cue removed");
         renderAll();
         setStatus(`Removed ${cueId}.`);
       }
@@ -192,13 +227,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   }
 
   function seekTo(sec: number): void {
-    const clamped = Math.max(0, Math.min(Math.max(1, project.durationSec), sec));
-    if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-      audioEl.currentTime = Math.min(audioEl.duration, clamped);
-    } else {
-      audioEl.currentTime = clamped;
-    }
-    drawWaveform();
+    const clamped = mediaSync.seek(sec, project.durationSec);
     setStatus(`Playhead at ${formatSeconds(clamped)}.`, true);
   }
 
@@ -216,14 +245,15 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     project.cues.push(newCue);
     project.cues.sort((a, b) => a.startSec - b.startSec);
     ports.onSaveProject(project);
+    recordBackup("Cue added");
     renderAll();
     setStatus(`Added AD cue at ${formatSeconds(startSec)}-${formatSeconds(endSec)}.`);
   };
 
-  const setAudioUrl = (url: string): void => {
+  const setMediaSource = (url: string, videoMode: boolean): void => {
     if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
     activeBlobUrl = url;
-    audioEl.src = url;
+    mediaSync.setSource(url, videoMode);
   };
 
   const setZoom = (next: number, btnId: string): void => {
@@ -243,8 +273,23 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
     seekTo(frac * project.durationSec);
   });
-  audioEl.addEventListener("timeupdate", drawWaveform);
-  audioEl.addEventListener("seeked", drawWaveform);
+
+  el("btn-save-snapshot").addEventListener("click", () => {
+    const snaps = ports.captureSnapshot(project, "Manual");
+    renderSnapshotOptions(snaps);
+    setStatus(`Saved local backup snapshot (${snaps.length}/5 kept).`);
+  });
+
+  el("btn-restore-snapshot").addEventListener("click", () => {
+    const id = snapshotSelect.value;
+    if (!id) return setStatus("No saved snapshot selected.");
+    const restored = ports.restoreSnapshot(id);
+    if (!restored) return setStatus("Selected snapshot was unavailable.");
+    project = restored;
+    ports.onSaveProject(project);
+    renderAll();
+    setStatus(`Restored snapshot "${project.title}" locally.`);
+  });
 
   el("btn-load-demo").addEventListener("click", () => {
     const demo = ports.loadDemoTrack(project.config.thresholdDb, project.config.minGapSec);
@@ -252,8 +297,9 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     project.mediaName = "demo_workbench_dialogue.wav";
     project.durationSec = demo.durationSec;
     project.gaps = demo.gaps;
-    setAudioUrl(demo.audioUrl);
+    setMediaSource(demo.audioUrl, false);
     ports.onSaveProject(project);
+    recordBackup("Demo loaded");
     renderAll();
     setStatus(`Loaded synthetic demo track and found ${demo.gaps.length} silence gaps.`);
   });
@@ -318,10 +364,13 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
         project.config.thresholdDb,
         project.config.minGapSec
       );
-      setAudioUrl(decoded.audioUrl);
+      setMediaSource(decoded.audioUrl, isVideoFile(file));
       ports.onSaveProject(project);
+      recordBackup("Media loaded");
       renderAll();
-      setStatus(`Scanned ${file.name}: found ${project.gaps.length} silence gaps.`);
+      setStatus(
+        `Scanned ${file.name} (${isVideoFile(file) ? "video frame sync active" : "audio"}): ${project.gaps.length} gaps.`
+      );
     } catch {
       setStatus(
         `Could not decode audio from ${file.name}; check browser codec support or convert to WAV/MP3.`
@@ -335,14 +384,18 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     const step = e.shiftKey ? 0.25 : 1.0;
     if (e.key === "j" || e.key === "J") {
       e.preventDefault();
-      seekTo((audioEl.currentTime || 0) - step);
+      seekTo(mediaSync.getCurrentTime() - step);
     } else if (e.key === "l" || e.key === "L") {
       e.preventDefault();
-      seekTo((audioEl.currentTime || 0) + step);
+      seekTo(mediaSync.getCurrentTime() + step);
     } else if (e.key === "k" || e.key === "K") {
       e.preventDefault();
-      if (audioEl.paused) void audioEl.play().catch(() => setStatus("Load audio before playing."));
-      else audioEl.pause();
+      void mediaSync
+        .togglePlay()
+        .then((res) => {
+          if (res === "empty") setStatus("Load audio or video before playing.");
+        })
+        .catch(() => setStatus("Load audio or video before playing."));
     }
   });
 
@@ -350,8 +403,12 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     el,
     () => project,
     { ...ports, buildStemWav: (proj) => ports.buildStemWav(proj, recordedClips) },
-    renderAll,
+    () => {
+      recordBackup("Imported file");
+      renderAll();
+    },
     (msg) => setStatus(msg)
   );
+  renderSnapshotOptions(ports.listSnapshots());
   renderAll();
 }
