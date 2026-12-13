@@ -4,6 +4,15 @@ All notable changes to DescStudio are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+### Added
+- **Local AD Narration Loudness Normalization (`stemBuilder.ts`):** RMS-based `-16 dBFS` gain normalization with `0.92` peak-safe ceiling applied to recorded AD narration clips (`#opt-normalize-ad` toggle).
+- **Multi-Language AD Track Helpers (`langTracks.ts`):** Add and switch alternate language tracks sharing exact cue timestamps, emit multi-track HTML `<track>` snippets, and export localized `.vtt` / `.srt` files.
+- **Batch CLI Export & WAV Normalizer (`descstudio_batch.py`, `descstudio_cli.py`):** Added `batch-export --formats vtt,srt --all-langs` with `batch_manifest.json` and `normalize-wav` commands.
+
+### Changed
+- **Workspace Hygiene (`/clean` -- 2026-12-13)**: purged 13.89 KB of disposable caches; created version snapshot DescStudio-v0.3.0-2026-12-13.7z.
 ## [0.3.0] - 2026-12-10
 
 ### Added

@@ -1,17 +1,23 @@
 // @module: descstudio.features.editor.appUi
-// @purpose: Interactive Audio Description workbench UI with video frame sync, backup snapshots, waveform zoom, J/K/L scrub, and stem WAV export.
-// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.core.snapshots, descstudio.features.editor.ariaAnnouncer, descstudio.features.editor.videoSync, descstudio.features.editor.waveformView, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers
+// @purpose: Interactive Audio Description workbench UI with multi-language tracks, narration normalization, video sync, snapshots, and waveform zoom.
+// @depends-on: descstudio.core.types, descstudio.core.storage, descstudio.core.snapshots, descstudio.features.cues.langTracks, descstudio.features.editor.ariaAnnouncer, descstudio.features.editor.videoSync, descstudio.features.editor.waveformView, descstudio.features.editor.timelineView, descstudio.features.editor.cueListView, descstudio.features.editor.template, descstudio.features.editor.ioHandlers, descstudio.features.editor.trackControls
 // @exports: AppPorts, mountDescStudio
 
 import type { ProjectSnapshot } from "../../core/snapshots";
 import { formatSeconds, sanitizeProject } from "../../core/storage";
 import type { AdCue, DescProject, LintIssue, LintSummary, SilenceGap } from "../../core/types";
 import type { MicSession } from "../audio/micRecorder";
+import {
+  buildMultiTrackHtmlSnippet,
+  getCuesForLanguage,
+  setCueTextForLanguage
+} from "../cues/langTracks";
 import { createDebouncedAnnouncer } from "./ariaAnnouncer";
 import { renderCueCards } from "./cueListView";
 import { slugName, wireImportExportControls } from "./ioHandlers";
 import { WORKBENCH_SHELL_HTML } from "./template";
 import { renderTimelineTrack } from "./timelineView";
+import { renderSnapshotDropdown, wireTrackControls } from "./trackControls";
 import { createMediaSyncController, isVideoFile } from "./videoSync";
 import { renderWaveformCanvas } from "./waveformView";
 
@@ -39,10 +45,10 @@ export interface AppPorts {
     samples: Float32Array;
     sampleRate: number;
   }>;
-  lintProject: (project: DescProject) => LintSummary;
-  exportWebVtt: (project: DescProject) => string;
+  lintProject: (project: DescProject, activeLang?: string) => LintSummary;
+  exportWebVtt: (project: DescProject, lang?: string) => string;
   parseWebVtt: (content: string) => AdCue[];
-  exportSrt: (project: DescProject) => string;
+  exportSrt: (project: DescProject, lang?: string) => string;
   buildStemWav: (
     project: DescProject,
     recordedClips: ReadonlyMap<string, Float32Array>
@@ -60,6 +66,7 @@ export interface AppPorts {
 
 export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   let project: DescProject = sanitizeProject(structuredClone(ports.initialProject));
+  let activeLang = project.language ?? "en";
   let loadedAudio: { samples: Float32Array; sampleRate: number } | null = null;
   let activeBlobUrl: string | null = null;
   let zoomFactor = 1;
@@ -107,25 +114,8 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     drawWaveform
   );
 
-  const renderSnapshotOptions = (snaps: readonly ProjectSnapshot[]): void => {
-    snapshotSelect.innerHTML = "";
-    if (snaps.length === 0) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "No snapshots saved yet";
-      snapshotSelect.append(opt);
-      return;
-    }
-    for (const snap of snaps) {
-      const opt = document.createElement("option");
-      opt.value = snap.id;
-      opt.textContent = `${snap.savedAtIso.slice(11, 19)} · ${snap.label}`;
-      snapshotSelect.append(opt);
-    }
-  };
-
   const recordBackup = (label: string): void => {
-    renderSnapshotOptions(ports.captureSnapshot(project, label));
+    renderSnapshotDropdown(snapshotSelect, ports.captureSnapshot(project, label));
   };
 
   const refreshMetricsAndCode = (summary: LintSummary, announce = false): void => {
@@ -135,7 +125,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     const totalWarnings = summary.errorCount + summary.warnCount;
     el("metric-warnings").textContent = String(totalWarnings);
     const base = slugName(project.title);
-    trackSnippetEl.textContent = ports.buildHtmlTrackSnippet(`${base}.vtt`);
+    trackSnippetEl.textContent = buildMultiTrackHtmlSnippet(base, project);
     ffmpegEl.textContent = ports.buildFfmpegDuckRecipe(
       project.mediaName || "input.mp4",
       `${base}_ad_stem.wav`,
@@ -150,7 +140,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     minGapInput.value = String(project.config.minGapSec);
     mediaMeta.textContent = `${project.mediaName} (${formatSeconds(project.durationSec)})`;
 
-    const summary = ports.lintProject(project);
+    const summary = ports.lintProject(project, activeLang);
     refreshMetricsAndCode(summary, false);
     drawWaveform();
 
@@ -162,7 +152,8 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
       issuesByCue.set(issue.cueId, list);
     }
 
-    renderTimelineTrack(timelineBox, project.durationSec, project.gaps, project.cues, {
+    const localizedCues = getCuesForLanguage(project, activeLang);
+    renderTimelineTrack(timelineBox, project.durationSec, project.gaps, localizedCues, {
       onAddAtGap: (gap) => addCueFromGap(gap),
       onFocusCue: (cueId) => {
         const card = root.querySelector<HTMLElement>(`#card-${cueId}`);
@@ -172,15 +163,28 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     });
 
     const recordedIds = new Set(recordedClips.keys());
-    renderCueCards(cuesBox, project.cues, {
+    renderCueCards(cuesBox, localizedCues, {
       speechWpm: project.config.speechWpm,
       issuesByCue,
       recordedCueIds: recordedIds,
       recordingCueId: recordingState?.cueId ?? null,
       onUpdateCue: (cueId, patch) => {
-        project.cues = project.cues.map((c) => (c.id === cueId ? { ...c, ...patch } : c));
+        if (patch.text !== undefined) {
+          setCueTextForLanguage(project, activeLang, cueId, patch.text);
+        }
+        if (patch.startSec !== undefined || patch.endSec !== undefined) {
+          project.cues = project.cues.map((c) =>
+            c.id === cueId
+              ? {
+                  ...c,
+                  startSec: patch.startSec ?? c.startSec,
+                  endSec: patch.endSec ?? c.endSec
+                }
+              : c
+          );
+        }
         ports.onSaveProject(project);
-        refreshMetricsAndCode(ports.lintProject(project), true);
+        refreshMetricsAndCode(ports.lintProject(project, activeLang), true);
         drawWaveform();
         if (patch.startSec !== undefined || patch.endSec !== undefined) renderAll();
       },
@@ -189,6 +193,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
       onSeekCue: (cue) => seekTo(cue.startSec),
       onDeleteCue: (cueId) => {
         project.cues = project.cues.filter((c) => c.id !== cueId);
+        for (const alt of project.altTracks ?? []) delete alt.textByCueId[cueId];
         recordedClips.delete(cueId);
         ports.onSaveProject(project);
         recordBackup("Cue removed");
@@ -274,23 +279,6 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     seekTo(frac * project.durationSec);
   });
 
-  el("btn-save-snapshot").addEventListener("click", () => {
-    const snaps = ports.captureSnapshot(project, "Manual");
-    renderSnapshotOptions(snaps);
-    setStatus(`Saved local backup snapshot (${snaps.length}/5 kept).`);
-  });
-
-  el("btn-restore-snapshot").addEventListener("click", () => {
-    const id = snapshotSelect.value;
-    if (!id) return setStatus("No saved snapshot selected.");
-    const restored = ports.restoreSnapshot(id);
-    if (!restored) return setStatus("Selected snapshot was unavailable.");
-    project = restored;
-    ports.onSaveProject(project);
-    renderAll();
-    setStatus(`Restored snapshot "${project.title}" locally.`);
-  });
-
   el("btn-load-demo").addEventListener("click", () => {
     const demo = ports.loadDemoTrack(project.config.thresholdDb, project.config.minGapSec);
     loadedAudio = { samples: demo.samples, sampleRate: demo.sampleRate };
@@ -330,7 +318,7 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
   titleInput.addEventListener("input", () => {
     project.title = titleInput.value;
     ports.onSaveProject(project);
-    refreshMetricsAndCode(ports.lintProject(project), true);
+    refreshMetricsAndCode(ports.lintProject(project, activeLang), true);
   });
 
   thresholdInput.addEventListener("change", () => {
@@ -399,16 +387,37 @@ export function mountDescStudio(root: HTMLElement, ports: AppPorts): void {
     }
   });
 
+  const trackCtrl = wireTrackControls(
+    el,
+    {
+      getProject: () => project,
+      setProject: (next) => {
+        project = next;
+      },
+      getActiveLang: () => activeLang,
+      setActiveLang: (lang) => {
+        activeLang = lang;
+      },
+      onChanged: () => renderAll(),
+      setStatus: (msg) => setStatus(msg)
+    },
+    ports
+  );
+
   wireImportExportControls(
     el,
     () => project,
-    { ...ports, buildStemWav: (proj) => ports.buildStemWav(proj, recordedClips) },
+    () => activeLang,
+    {
+      ...ports,
+      buildStemWav: (proj) => ports.buildStemWav(proj, recordedClips)
+    },
     () => {
+      trackCtrl.refreshSelectors();
       recordBackup("Imported file");
       renderAll();
     },
     (msg) => setStatus(msg)
   );
-  renderSnapshotOptions(ports.listSnapshots());
   renderAll();
 }

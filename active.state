@@ -10,18 +10,18 @@
   "containerTier": "Tier A (4-Folder)",
   "ecosystemTier": "Tier3_Standalone",
   "appArchetype": "STD",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "activeMilestone": "1.0.0",
   "goalMajorVersion": "1.0.0",
   "isPublicRepo": true,
   "requireHumanReviewBeforePush": false,
-  "stateChangedDate": "2026-12-10",
-  "lastVersionDate": "2026-12-10",
+  "stateChangedDate": "2026-12-13",
+  "lastVersionDate": "2026-12-13",
   "productionSubpath": null,
   "supersededBy": null,
   "tasklistDetailLevel": 3,
-  "openTaskCount": 1,
-  "completedTaskCount": 4,
+  "openTaskCount": 0,
+  "completedTaskCount": 5,
   "openReportCount": 0,
   "gates": {
     "isGate0ScopePassed": true,
@@ -29,6 +29,6 @@
     "isGate2BuildPassed": true,
     "isStage2E2EPassed": true
   },
-  "notes": "Shipped v0.3.0: inline <video> frame sync + live timecode readout, 5-slot local auto-backup snapshots, and offline PWA manifest + service worker.",
-  "updatedAtUtc": "2026-12-10T13:22:00.000Z"
+  "notes": "Shipped v1.0.0: local AD narration loudness normalization (-16 dBFS peak-safe), multi-language AD tracks + HTML <track> snippet, batch CLI export & normalize-wav, inline video sync, snapshots, and offline PWA.",
+  "updatedAtUtc": "2026-12-13T13:20:00.000Z"
 }

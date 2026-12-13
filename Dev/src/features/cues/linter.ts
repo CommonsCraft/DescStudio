@@ -1,9 +1,10 @@
 // @module: descstudio.features.cues.linter
 // @purpose: Deterministic Audio Description cue duration estimator and timing/overlap/gap linter.
-// @depends-on: descstudio.core.types
+// @depends-on: descstudio.core.types, descstudio.features.cues.langTracks
 // @exports: estimateCueDurationSec, lintProject
 
 import type { AdCue, DescProject, LintIssue, LintSummary, SilenceGap } from "../../core/types";
+import { getCuesForLanguage } from "./langTracks";
 
 export function estimateCueDurationSec(text: string, speechWpm = 150): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -24,7 +25,7 @@ function findMatchingGap(cue: AdCue, gaps: SilenceGap[]): SilenceGap | undefined
   return gaps.find((g) => cue.startSec < g.endSec && cue.endSec > g.startSec);
 }
 
-export function lintProject(project: DescProject): LintSummary {
+export function lintProject(project: DescProject, activeLang?: string): LintSummary {
   const issues: LintIssue[] = [];
   if (!project.title.trim()) {
     issues.push({
@@ -34,7 +35,8 @@ export function lintProject(project: DescProject): LintSummary {
     });
   }
 
-  const sorted = [...project.cues].sort((a, b) => a.startSec - b.startSec);
+  const cues = getCuesForLanguage(project, activeLang);
+  const sorted = [...cues].sort((a, b) => a.startSec - b.startSec);
   for (let i = 0; i < sorted.length; i++) {
     const cue = sorted[i];
     if (!cue) {

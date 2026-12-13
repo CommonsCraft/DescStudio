@@ -1,7 +1,7 @@
 // @module: descstudio.features.audio.stemBuilder
-// @purpose: Deterministic AD narration stem mixer combining recorded clips and cue tone markers into PCM audio.
+// @purpose: Deterministic AD narration loudness normalizer and stem mixer combining recorded clips and cue tone markers into PCM audio.
 // @depends-on: descstudio.core.types
-// @exports: resampleLinear, buildAdStemSamples
+// @exports: resampleLinear, computeActiveRmsDbfs, normalizeNarrationClip, buildAdStemSamples
 
 import type { AdCue } from "../../core/types";
 
@@ -43,18 +43,66 @@ function writeMarkerTone(
   }
 }
 
+export function computeActiveRmsDbfs(samples: Float32Array): number {
+  let sumSq = 0;
+  let activeCount = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i] ?? 0;
+    if (Math.abs(s) > 0.002) {
+      sumSq += s * s;
+      activeCount += 1;
+    }
+  }
+  if (activeCount === 0) {
+    return -96;
+  }
+  const rms = Math.sqrt(sumSq / activeCount);
+  return 20 * Math.log10(Math.max(1e-6, rms));
+}
+
+export function normalizeNarrationClip(
+  samples: Float32Array,
+  targetRmsDb = -16,
+  peakCeiling = 0.92
+): Float32Array {
+  if (samples.length === 0) {
+    return samples;
+  }
+  const activeDb = computeActiveRmsDbfs(samples);
+  if (activeDb <= -72) {
+    return new Float32Array(samples);
+  }
+  const desiredGainDb = Math.max(-12, Math.min(18, targetRmsDb - activeDb));
+  let gain = Math.pow(10, desiredGainDb / 20);
+  let maxPeak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i] ?? 0);
+    if (abs > maxPeak) maxPeak = abs;
+  }
+  if (maxPeak * gain > peakCeiling && maxPeak > 0) {
+    gain = peakCeiling / maxPeak;
+  }
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    out[i] = Math.max(-1, Math.min(1, (samples[i] ?? 0) * gain));
+  }
+  return out;
+}
+
 export function buildAdStemSamples(
   durationSec: number,
   cues: readonly AdCue[],
   recordedClips: ReadonlyMap<string, Float32Array>,
-  sampleRate = 16000
+  sampleRate = 16000,
+  normalizeNarration = false
 ): Float32Array {
   const safeDuration = Math.max(1, durationSec);
   const totalSamples = Math.ceil(safeDuration * sampleRate);
   const out = new Float32Array(totalSamples);
 
   for (const cue of cues) {
-    const clip = recordedClips.get(cue.id);
+    const rawClip = recordedClips.get(cue.id);
+    const clip = rawClip && normalizeNarration ? normalizeNarrationClip(rawClip) : rawClip;
     if (clip && clip.length > 0) {
       const startIdx = Math.max(0, Math.floor(cue.startSec * sampleRate));
       const windowLimit = Math.max(

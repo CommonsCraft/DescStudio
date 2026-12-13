@@ -3,7 +3,7 @@
 // @depends-on: descstudio.core.types
 // @exports: STORAGE_KEY, DEFAULT_CONFIG, createEmptyProject, sanitizeProject, loadProjectFromStorage, saveProjectToStorage, formatSeconds
 
-import type { AdCue, DescProject, DetectorConfig, SilenceGap } from "./types";
+import type { AdCue, DescProject, DetectorConfig, LanguageTrack, SilenceGap } from "./types";
 
 export const STORAGE_KEY = "commonscraft.descstudio.project.v1";
 
@@ -11,7 +11,8 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   thresholdDb: -38,
   minGapSec: 1.5,
   frameMs: 50,
-  speechWpm: 150
+  speechWpm: 150,
+  normalizeNarration: true
 };
 
 function clampNumber(raw: unknown, fallback: number, min: number, max: number): number {
@@ -51,6 +52,28 @@ function normalizeCue(raw: unknown, index: number): AdCue {
   return cue;
 }
 
+function normalizeLanguageTrack(raw: unknown): LanguageTrack | null {
+  const obj = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const rawLang = typeof obj["lang"] === "string" ? obj["lang"].trim().toLowerCase() : "";
+  const lang = rawLang.replace(/[^a-z0-9-]/g, "").slice(0, 12);
+  if (!lang) return null;
+  const label =
+    typeof obj["label"] === "string" && obj["label"].trim()
+      ? obj["label"].trim().slice(0, 40)
+      : lang.toUpperCase();
+  const rawMap =
+    typeof obj["textByCueId"] === "object" && obj["textByCueId"] !== null
+      ? (obj["textByCueId"] as Record<string, unknown>)
+      : {};
+  const textByCueId: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawMap)) {
+    if (typeof v === "string") {
+      textByCueId[k] = v;
+    }
+  }
+  return { lang, label, textByCueId };
+}
+
 export function createEmptyProject(): DescProject {
   return {
     schemaVersion: 1,
@@ -58,6 +81,9 @@ export function createEmptyProject(): DescProject {
     mediaName: "No local media loaded yet",
     durationSec: 24,
     updatedAtIso: new Date().toISOString(),
+    language: "en",
+    languageLabel: "English",
+    altTracks: [],
     config: { ...DEFAULT_CONFIG },
     gaps: [],
     cues: []
@@ -72,6 +98,19 @@ export function sanitizeProject(raw: unknown): DescProject {
       : {};
   const rawGaps = Array.isArray(obj["gaps"]) ? obj["gaps"] : [];
   const rawCues = Array.isArray(obj["cues"]) ? obj["cues"] : [];
+  const rawAltTracks = Array.isArray(obj["altTracks"]) ? obj["altTracks"] : [];
+  const primaryLang =
+    typeof obj["language"] === "string" && obj["language"].trim()
+      ? obj["language"]
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, "")
+          .slice(0, 12) || "en"
+      : "en";
+  const primaryLabel =
+    typeof obj["languageLabel"] === "string" && obj["languageLabel"].trim()
+      ? obj["languageLabel"].trim().slice(0, 40)
+      : "English";
 
   return {
     schemaVersion: 1,
@@ -88,11 +127,18 @@ export function sanitizeProject(raw: unknown): DescProject {
       typeof obj["updatedAtIso"] === "string" && obj["updatedAtIso"].trim()
         ? obj["updatedAtIso"].trim()
         : new Date().toISOString(),
+    language: primaryLang,
+    languageLabel: primaryLabel,
+    altTracks: rawAltTracks
+      .map((t) => normalizeLanguageTrack(t))
+      .filter((t): t is LanguageTrack => t !== null && t.lang !== primaryLang),
     config: {
       thresholdDb: clampNumber(cfgRaw["thresholdDb"], DEFAULT_CONFIG.thresholdDb, -80, -10),
       minGapSec: clampNumber(cfgRaw["minGapSec"], DEFAULT_CONFIG.minGapSec, 0.4, 30),
       frameMs: clampNumber(cfgRaw["frameMs"], DEFAULT_CONFIG.frameMs, 20, 200),
-      speechWpm: clampNumber(cfgRaw["speechWpm"], DEFAULT_CONFIG.speechWpm, 90, 220)
+      speechWpm: clampNumber(cfgRaw["speechWpm"], DEFAULT_CONFIG.speechWpm, 90, 220),
+      normalizeNarration:
+        typeof cfgRaw["normalizeNarration"] === "boolean" ? cfgRaw["normalizeNarration"] : true
     },
     gaps: rawGaps.map((g, i) => normalizeGap(g, i)),
     cues: rawCues.map((c, i) => normalizeCue(c, i))

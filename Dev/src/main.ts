@@ -69,7 +69,14 @@ if (appRoot) {
     parseWebVtt,
     exportSrt,
     buildStemWav: (project, recordedClips) => {
-      const stem = buildAdStemSamples(project.durationSec, project.cues, recordedClips, 16000);
+      const normalize = project.config.normalizeNarration !== false;
+      const stem = buildAdStemSamples(
+        project.durationSec,
+        project.cues,
+        recordedClips,
+        16000,
+        normalize
+      );
       return encodeWavPcm16(stem, 16000);
     },
     startMicCapture: () => startCueMicCapture(16000),

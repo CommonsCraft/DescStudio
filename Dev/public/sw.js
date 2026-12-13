@@ -3,7 +3,7 @@
 // @depends-on: none
 // @exports: none
 
-const CACHE_NAME = "descstudio-v0.3.0";
+const CACHE_NAME = "descstudio-v1.0.0";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (event) => {

@@ -1,7 +1,7 @@
 // @module: descstudio.core.types
-// @purpose: Shared TypeScript domain contracts for audio description projects, silence gaps, cues, and lint results.
+// @purpose: Shared TypeScript domain contracts for audio description projects, silence gaps, cues, tracks, and lint results.
 // @depends-on: none
-// @exports: SilenceGap, AdCue, DetectorConfig, DescProject, LintSeverity, LintIssue, LintSummary
+// @exports: SilenceGap, AdCue, LanguageTrack, DetectorConfig, DescProject, LintSeverity, LintIssue, LintSummary
 
 export interface SilenceGap {
   id: string;
@@ -19,19 +19,29 @@ export interface AdCue {
   matchedGapId?: string;
 }
 
+export interface LanguageTrack {
+  lang: string;
+  label: string;
+  textByCueId: Record<string, string>;
+}
+
 export interface DetectorConfig {
   thresholdDb: number;
   minGapSec: number;
   frameMs: number;
   speechWpm: number;
+  normalizeNarration?: boolean;
 }
 
 export interface DescProject {
-  schemaVersion: 1;
+  schemaVersion: number;
   title: string;
   mediaName: string;
   durationSec: number;
   updatedAtIso: string;
+  language?: string;
+  languageLabel?: string;
+  altTracks?: LanguageTrack[];
   config: DetectorConfig;
   gaps: SilenceGap[];
   cues: AdCue[];

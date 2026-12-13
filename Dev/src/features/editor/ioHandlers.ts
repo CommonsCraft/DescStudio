@@ -1,14 +1,14 @@
 // @module: descstudio.features.editor.ioHandlers
-// @purpose: Export download helpers and JSON/WebVTT file-import wiring for DescStudio.
+// @purpose: Localized WebVTT/SRT/WAV/JSON export downloads and JSON/WebVTT import wiring for DescStudio.
 // @depends-on: descstudio.core.types
 // @exports: slugName, triggerTextDownload, wireImportExportControls
 
 import type { AdCue, DescProject } from "../../core/types";
 
 export interface IoPorts {
-  exportWebVtt: (project: DescProject) => string;
+  exportWebVtt: (project: DescProject, lang?: string) => string;
   parseWebVtt: (content: string) => AdCue[];
-  exportSrt: (project: DescProject) => string;
+  exportSrt: (project: DescProject, lang?: string) => string;
   buildStemWav: (project: DescProject) => Uint8Array;
   onSaveProject: (project: DescProject) => void;
 }
@@ -31,31 +31,40 @@ export function triggerTextDownload(filename: string, content: string, mime: str
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function localizedExportName(project: DescProject, activeLang: string, ext: string): string {
+  const primary = project.language?.trim() || "en";
+  const base = slugName(project.title);
+  return activeLang && activeLang !== primary ? `${base}.${activeLang}.${ext}` : `${base}.${ext}`;
+}
+
 export function wireImportExportControls(
   el: <T extends HTMLElement>(id: string) => T,
   getProject: () => DescProject,
+  getActiveLang: () => string,
   ports: IoPorts,
   onImported: () => void,
   setStatus: (msg: string) => void
 ): void {
   el("btn-export-vtt").addEventListener("click", () => {
     const project = getProject();
+    const lang = getActiveLang();
     triggerTextDownload(
-      `${slugName(project.title)}.vtt`,
-      ports.exportWebVtt(project),
+      localizedExportName(project, lang, "vtt"),
+      ports.exportWebVtt(project, lang),
       "text/vtt;charset=utf-8"
     );
-    setStatus("Exported WebVTT Audio Description track locally.");
+    setStatus(`Exported WebVTT (${lang}) Audio Description track locally.`);
   });
 
   el("btn-export-srt").addEventListener("click", () => {
     const project = getProject();
+    const lang = getActiveLang();
     triggerTextDownload(
-      `${slugName(project.title)}.srt`,
-      ports.exportSrt(project),
+      localizedExportName(project, lang, "srt"),
+      ports.exportSrt(project, lang),
       "text/plain;charset=utf-8"
     );
-    setStatus("Exported SRT cue file locally.");
+    setStatus(`Exported SRT (${lang}) cue file locally.`);
   });
 
   el("btn-export-wav").addEventListener("click", () => {
@@ -99,6 +108,9 @@ export function wireImportExportControls(
         project.title = typeof parsed.title === "string" ? parsed.title : project.title;
         project.cues = Array.isArray(parsed.cues) ? parsed.cues : [];
         project.gaps = Array.isArray(parsed.gaps) ? parsed.gaps : [];
+        if (Array.isArray(parsed.altTracks)) {
+          project.altTracks = parsed.altTracks;
+        }
         setStatus(`Loaded project ${file.name}.`);
       }
       ports.onSaveProject(project);

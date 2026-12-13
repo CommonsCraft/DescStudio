@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
 import wave
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import descstudio_cli  # noqa: E402
+import descstudio_cli
 
 
 def _write_test_wav(path: Path, sample_rate: int = 8000) -> None:
@@ -42,7 +42,9 @@ class DescStudioCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             wav_path = Path(tmp) / "sample.wav"
             _write_test_wav(wav_path)
-            res = descstudio_cli.scan_wav_file(wav_path, threshold_db=-38.0, min_gap_sec=1.5)
+            res = descstudio_cli.scan_wav_file(
+                wav_path, threshold_db=-38.0, min_gap_sec=1.5
+            )
             self.assertEqual(len(res["gaps"]), 2)
             self.assertGreaterEqual(res["gaps"][0]["durationSec"], 1.9)
 
@@ -62,11 +64,72 @@ class DescStudioCliTests(unittest.TestCase):
                 ],
             }
             proj_path.write_text(json.dumps(proj), encoding="utf-8")
-            rc = descstudio_cli.main(["lint", str(proj_path), "--strict", "--export-vtt", str(vtt_path)])
+            rc = descstudio_cli.main(
+                ["lint", str(proj_path), "--strict", "--export-vtt", str(vtt_path)]
+            )
             self.assertEqual(rc, 2)
             vtt_text = vtt_path.read_text(encoding="utf-8")
             self.assertIn("WEBVTT", vtt_text)
             self.assertIn("00:00:01.000 --> 00:00:02.500", vtt_text)
+
+    def test_batch_export_all_langs_and_normalize_wav(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            in_dir = Path(tmp) / "projects"
+            out_dir = Path(tmp) / "exports"
+            in_dir.mkdir()
+            proj = {
+                "title": "Workshop Tour",
+                "language": "en",
+                "languageLabel": "English",
+                "altTracks": [
+                    {
+                        "lang": "es",
+                        "label": "Spanish",
+                        "textByCueId": {"cue-1": "Se abre la puerta."},
+                    }
+                ],
+                "cues": [
+                    {
+                        "id": "cue-1",
+                        "startSec": 1.0,
+                        "endSec": 5.0,
+                        "text": "Door opens.",
+                    }
+                ],
+            }
+            (in_dir / "tour.descstudio.json").write_text(
+                json.dumps(proj), encoding="utf-8"
+            )
+            rc = descstudio_cli.main(
+                [
+                    "batch-export",
+                    str(in_dir),
+                    "--out-dir",
+                    str(out_dir),
+                    "--formats",
+                    "vtt,srt",
+                    "--all-langs",
+                    "--strict",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "tour.vtt").exists())
+            self.assertTrue((out_dir / "tour.es.vtt").exists())
+            self.assertTrue((out_dir / "tour.srt").exists())
+            self.assertTrue((out_dir / "tour.es.srt").exists())
+            self.assertIn(
+                "Se abre la puerta.",
+                (out_dir / "tour.es.vtt").read_text(encoding="utf-8"),
+            )
+
+            quiet_wav = Path(tmp) / "quiet.wav"
+            norm_wav = Path(tmp) / "norm.wav"
+            _write_test_wav(quiet_wav)
+            rc_norm = descstudio_cli.main(
+                ["normalize-wav", str(quiet_wav), str(norm_wav)]
+            )
+            self.assertEqual(rc_norm, 0)
+            self.assertTrue(norm_wav.exists())
 
 
 if __name__ == "__main__":

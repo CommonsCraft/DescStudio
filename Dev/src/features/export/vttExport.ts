@@ -1,9 +1,12 @@
 // @module: descstudio.features.export.vttExport
 // @purpose: Deterministic WebVTT and SRT cue serializers, VTT parser, HTML track helper, and FFmpeg auto-ducking recipe.
-// @depends-on: descstudio.core.types
-// @exports: formatVttTimestamp, exportWebVtt, parseWebVtt, exportSrt, buildHtmlTrackSnippet, buildFfmpegDuckRecipe
+// @depends-on: descstudio.core.types, descstudio.features.cues.langTracks
+// @exports: formatVttTimestamp, exportWebVtt, parseWebVtt, exportSrt, buildHtmlTrackSnippet, buildMultiTrackHtmlSnippet, buildFfmpegDuckRecipe
 
 import type { AdCue, DescProject } from "../../core/types";
+import { buildMultiTrackHtmlSnippet, getCuesForLanguage, getTrackList } from "../cues/langTracks";
+
+export { buildMultiTrackHtmlSnippet };
 
 export function formatVttTimestamp(sec: number, commaMillis = false): string {
   const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
@@ -20,14 +23,17 @@ export function formatVttTimestamp(sec: number, commaMillis = false): string {
   );
 }
 
-export function exportWebVtt(project: DescProject): string {
+export function exportWebVtt(project: DescProject, lang?: string): string {
+  const track =
+    getTrackList(project).find((t) => !lang || t.lang === lang) ?? getTrackList(project)[0]!;
   const lines = [
     "WEBVTT",
     "",
     "NOTE CommonsCraft DescStudio (Apache-2.0, AS-IS, operated autonomously by Miles)",
-    `NOTE Project: ${project.title.replace(/[\r\n]+/g, " ").trim()}`
+    `NOTE Project: ${project.title.replace(/[\r\n]+/g, " ").trim()}`,
+    `NOTE Language: ${track.lang} (${track.label})`
   ];
-  const sorted = [...project.cues].sort((a, b) => a.startSec - b.startSec);
+  const sorted = getCuesForLanguage(project, track.lang).sort((a, b) => a.startSec - b.startSec);
   sorted.forEach((cue, idx) => {
     lines.push("");
     lines.push(String(idx + 1));
@@ -88,8 +94,8 @@ export function parseWebVtt(content: string): AdCue[] {
   return cues;
 }
 
-export function exportSrt(project: DescProject): string {
-  const sorted = [...project.cues].sort((a, b) => a.startSec - b.startSec);
+export function exportSrt(project: DescProject, lang?: string): string {
+  const sorted = getCuesForLanguage(project, lang).sort((a, b) => a.startSec - b.startSec);
   const chunks: string[] = [];
   sorted.forEach((cue, idx) => {
     chunks.push(

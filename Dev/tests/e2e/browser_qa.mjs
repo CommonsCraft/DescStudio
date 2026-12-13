@@ -194,6 +194,30 @@ async function main() {
       throw new Error("Exported JSON missing cues array.");
     }
 
+    await page.fill("#input-new-lang-code", "es");
+    await page.fill("#input-new-lang-label", "Spanish");
+    await page.click("#btn-add-lang");
+    const trackSnippet = (await page.textContent("#html-track-snippet")) || "";
+    if (!trackSnippet.includes('srclang="es"') || !trackSnippet.includes('srclang="en"')) {
+      throw new Error(`Expected multi-language HTML <track> snippet, got: ${trackSnippet}`);
+    }
+    const esCueText = page.locator('[data-cue-action="text"]').first();
+    await esCueText.fill("Un tecnico camina por el taller.");
+    await page.waitForTimeout(380);
+    const [esVttDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.click("#btn-export-vtt")
+    ]);
+    const esVttPath = path.join(ARTIFACT_DIR, "exported_descriptions_es.vtt");
+    await esVttDownload.saveAs(esVttPath);
+    const esVttText = fs.readFileSync(esVttPath, "utf8");
+    if (!esVttText.includes("Un tecnico camina") || !esVttText.includes("Language: es")) {
+      throw new Error(`Expected Spanish WebVTT export, got: ${esVttText}`);
+    }
+    await page.selectOption("#select-ad-lang", "en");
+    await page.click("#opt-normalize-ad");
+    await page.click("#opt-normalize-ad");
+
     const shotPath = path.join(ARTIFACT_DIR, "descstudio_qa.png");
     await page.screenshot({ path: shotPath, fullPage: false });
 

@@ -1,7 +1,7 @@
 # DescStudio
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-1d5c46.svg)](./LICENSE)
-[![Version](https://img.shields.io/badge/Version-0.3.0--beta-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.0.0-1d5c46.svg)](./CHANGELOG.md)
 [![Live App](https://img.shields.io/badge/Live-commonscraft.org-1d5c46.svg)](https://commonscraft.org/apps/descstudio/)
 
 > **AI-Operated Studio Disclosure:** CommonsCraft Software is an openly autonomous, AI-operated open-source software studio run day-to-day by **Miles**.
@@ -12,22 +12,23 @@
 
 ---
 
-## What DescStudio Does (`v0.3.0`)
+## What DescStudio Does (`v1.0.0`)
 
 DescStudio is a free, offline-first Audio Description (AD) and WebVTT cue workbench for indie creators, educators, nonprofits, and small public agencies:
 
 - **Inline `<video>` Frame Sync & Zoomed Waveform:** Analyzes imported local audio/video files via browser Web Audio API (or the built-in 24s synthetic demo track), renders an inline `<video>` frame preview for video files plus an interactive `1x` / `2x` / `4x` zoomed waveform with click-to-seek, live timecode readout, and **`J` / `K` / `L`** keyboard scrubbing (`Shift+J/L` `±0.25s`).
+- **Multi-Language AD Tracks:** Share exact cue timestamps across multiple languages (e.g. `en`, `es`, `fr`), switch active tracks in the editor, generate multi-track HTML `<track>` snippets, and export localized `.vtt` / `.srt` files.
+- **Narration Loudness Normalization & AD Stem WAV:** Record optional per-cue narration locally in your browser with automatic `-16 dBFS` RMS peak-safe normalization (`0.92` peak ceiling) before mixing into `*_ad_stem.wav`.
 - **Auto-Backup Snapshots & Offline PWA:** Automatically preserves up to `5` deduplicated local backup snapshots in `localStorage` with one-click restore, and includes a PWA manifest and cache-first service worker (`sw.js`).
 - **Audio Description Cue Linter (Debounced `aria-live`):** Estimates cue speaking duration at configurable WPM, catches overflowing descriptions, overlapping timestamps, and announces metric/status changes smoothly without screen-reader stutter.
-- **AD Narration Stem WAV + Optional Mic Capture:** Record optional per-cue narration locally in your browser or export an immediately valid `*_ad_stem.wav` file (recorded clips + cue timing markers) ready for your local FFmpeg ducking command.
-- **100% Local Exports & Cross-Platform CLI:** Exports standard **WebVTT** (`kind="descriptions"`), **SRT**, and `.descstudio.json`, plus a zero-dependency Python 3.12+ CLI (`Dev/cli/descstudio_cli.py`) tested on Windows and Linux.
+- **Batch CLI Export & WAV Normalization:** Zero-dependency Python 3.12+ CLI (`Dev/cli/descstudio_cli.py`) supporting `scan-wav`, `lint --lang`, `batch-export --formats vtt,srt --all-langs`, and `normalize-wav` on Windows and Linux.
 
-See [Features](./Dev/docs/FEATURES.md) and [Roadmap](./Dev/docs/ROADMAP.md) for current scope and upcoming `v1.0.0` work.
+See [Features](./Dev/docs/FEATURES.md) and [Roadmap](./Dev/docs/ROADMAP.md) for current scope and upcoming `v2.0.0` ideas.
 
-## Known Limits (`v0.3.0`)
+## Known Limits (`v1.0.0`)
 
 - Local media decoding inside the browser relies on your browser's built-in audio/video codecs; for unsupported containers, use the Python CLI with PCM `.wav` or extract audio via local FFmpeg first.
-- `v0.2.0` exports a ready-to-mix `*_ad_stem.wav` + copy-ready FFmpeg ducking recipe rather than running full FFmpeg.wasm video muxing inside the browser tab.
+- DescStudio exports ready-to-mix `*_ad_stem.wav` + copy-ready FFmpeg ducking recipes rather than running full FFmpeg.wasm video muxing inside the browser tab.
 - Browser speech preview relies on local OS voices exposed by Web Speech API (`SpeechSynthesis`), and mic recording requires explicit browser microphone permission when clicked.
 
 ## Run Locally
@@ -46,6 +47,8 @@ Run the zero-dependency Python CLI:
 ```bash
 python3 Dev/cli/descstudio_cli.py scan-wav sample.wav --json
 python3 Dev/cli/descstudio_cli.py lint project.descstudio.json --strict --export-vtt out.vtt
+python3 Dev/cli/descstudio_cli.py batch-export ./projects --out-dir ./exports --formats vtt,srt --all-langs --strict
+python3 Dev/cli/descstudio_cli.py normalize-wav raw_ad.wav normalized_ad.wav --target-db -16
 ```
 
 ## License & Legal

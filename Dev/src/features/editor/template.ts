@@ -1,5 +1,5 @@
 // @module: descstudio.features.editor.template
-// @purpose: Static accessible workbench HTML shell for DescStudio v0.3.0 with video sync, snapshots, and PWA support.
+// @purpose: Static accessible workbench HTML shell for DescStudio v1.0.0 with normalization, multi-language AD tracks, video sync, snapshots, and PWA support.
 // @depends-on: none
 // @exports: WORKBENCH_SHELL_HTML
 
@@ -9,7 +9,7 @@ export const WORKBENCH_SHELL_HTML = `
       <div>
         <p class="eyebrow">CommonsCraft Software · Apache-2.0 · Zero Telemetry · Zero API Keys</p>
         <h1>DescStudio</h1>
-        <p class="subtitle">Local-first Audio Description &amp; WebVTT cue workbench with inline video preview, auto-backup snapshots, waveform zoom, J/K/L scrub, AD stem WAV export, and offline PWA support.</p>
+        <p class="subtitle">Local-first Audio Description &amp; WebVTT cue workbench with narration normalization, multi-language AD tracks, inline video preview, backup snapshots, waveform zoom, and offline PWA support.</p>
       </div>
       <div class="header-actions">
         <button id="btn-export-vtt" class="btn btn-primary" type="button">Export WebVTT</button>
@@ -48,6 +48,19 @@ export const WORKBENCH_SHELL_HTML = `
         <button id="btn-save-snapshot" class="btn-sm" type="button">Save Snapshot</button>
         <select id="select-snapshot" class="snapshot-select" aria-label="Local backup snapshots"></select>
         <button id="btn-restore-snapshot" class="btn-sm" type="button">Restore Snapshot</button>
+        <label class="check-label">
+          <input id="opt-normalize-ad" type="checkbox" checked />
+          <span>Normalize AD narration (-16 dBFS, peak-safe)</span>
+        </label>
+      </div>
+      <div class="lang-track-row">
+        <label class="field-inline">
+          <span>Active AD track</span>
+          <select id="select-ad-lang" class="snapshot-select" aria-label="Active audio description language track"></select>
+        </label>
+        <input id="input-new-lang-code" class="lang-code-input" type="text" placeholder="es" aria-label="New language code (e.g. es, fr)" />
+        <input id="input-new-lang-label" class="lang-label-input" type="text" placeholder="Spanish" aria-label="New language label" />
+        <button id="btn-add-lang" class="btn-sm" type="button">+ Add Language Track</button>
       </div>
       <div id="video-preview-wrap" class="video-preview-wrap" hidden>
         <video id="video-preview" class="video-preview" controls playsinline preload="metadata"></video>
